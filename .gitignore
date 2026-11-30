@@ -1,0 +1,37 @@
+# Editors and local credentials
+.idea/
+.vscode/
+*.iml
+*.log
+config.json
+.env
+.env.*
+
+# Dart and Flutter
+.dart_tool/
+.flutter-plugins
+.flutter-plugins-dependencies
+.pub-cache/
+.pub/
+build/
+coverage/
+*.apk
+*.aab
+
+# Android
+android/.gradle/
+android/.kotlin/
+android/app/.cxx/
+android/key.properties
+android/local.properties
+android/captures/
+android/gradle/wrapper/gradle-wrapper.jar
+android/gradlew
+android/gradlew.bat
+android/app/src/main/java/io/flutter/plugins/GeneratedPluginRegistrant.java
+*.jks
+*.keystore
+
+# OS
+.DS_Store
+Thumbs.db
