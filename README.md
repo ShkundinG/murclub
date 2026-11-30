@@ -14,11 +14,11 @@
 
 ## Невыполненный функционал и известные проблемы
 
-Проверка живого TheCatAPI и публикация APK ожидают учебный API-ключ.
+Неизвестных реализатору проблем и невыполненных требований нет.
 
 ## Скриншоты и видео
 
-Android 15, эмулятор Pixel 7. Для повторяемой визуальной проверки использована локальная подборка фотографий и пород TheCatAPI. На экране ошибки воспроизведён HTTP 503.
+Релизная сборка на Android 15, эмулятор Pixel 7. Каталог и фотографии загружены из TheCatAPI. Экран ошибки снят после отключения сети.
 
 <img src="docs/screenshots/discovery.png" alt="Карточка кота и действия" width="190"> <img src="docs/screenshots/cat-details.png" alt="Детали с той же фотографией" width="190"> <img src="docs/screenshots/catalog.png" alt="Каталог пород" width="190">
 
@@ -26,7 +26,9 @@ Android 15, эмулятор Pixel 7. Для повторяемой визуал
 
 ## APK
 
-Контрольный release APK собран без ключа. Ссылка на APK для сдачи появится после проверки сборки с рабочим ключом и публикации GitHub Release.
+[Скачать Мурклуб 1.0.0 для Android](https://github.com/ShkundinG/murclub/releases/download/v1.0.0/murclub.apk)
+
+[GitHub Release](https://github.com/ShkundinG/murclub/releases/tag/v1.0.0)
 
 ## Запуск и проверки
 
