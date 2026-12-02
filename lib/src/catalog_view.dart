@@ -10,6 +10,7 @@ class CatalogView extends StatefulWidget {
     required this.breeds,
     required this.loading,
     required this.error,
+    required this.saved,
     required this.onRetry,
     required this.onOpen,
   });
@@ -17,6 +18,7 @@ class CatalogView extends StatefulWidget {
   final List<Breed>? breeds;
   final bool loading;
   final String? error;
+  final bool saved;
   final VoidCallback onRetry;
   final ValueChanged<Breed> onOpen;
 
@@ -96,6 +98,45 @@ class _CatalogViewState extends State<CatalogView> {
                       ),
                     ),
                   ),
+                  if (widget.saved) ...[
+                    const SizedBox(height: 12),
+                    DecoratedBox(
+                      decoration: BoxDecoration(
+                        color: ClubColors.accentSoft,
+                        borderRadius: BorderRadius.circular(14),
+                      ),
+                      child: Padding(
+                        padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
+                        child: Wrap(
+                          spacing: 8,
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          children: [
+                            const Icon(
+                              Icons.bookmark_outline_rounded,
+                              size: 20,
+                            ),
+                            const Text('Сохранённый каталог'),
+                            if (widget.loading)
+                              const SizedBox.square(
+                                dimension: 16,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                ),
+                              ),
+                            if (widget.error != null)
+                              Semantics(
+                                identifier: 'retry_button',
+                                key: const ValueKey('retry_button'),
+                                child: TextButton(
+                                  onPressed: widget.onRetry,
+                                  child: const Text('Обновить'),
+                                ),
+                              ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ],
                   const SizedBox(height: 14),
                   Text(
                     _query.isEmpty

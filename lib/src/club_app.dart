@@ -56,7 +56,7 @@ class _ClubHomeState extends State<_ClubHome>
   void _openCat() {
     final cat = _club.cat;
     final photo = _club.photo;
-    if (cat == null || photo == null || !_club.canReact) return;
+    if (cat == null || photo == null || _club.catLoading) return;
 
     Navigator.of(context).push(
       MaterialPageRoute<void>(
@@ -98,6 +98,7 @@ class _ClubHomeState extends State<_ClubHome>
                         breeds: _club.breeds,
                         loading: _club.breedsLoading,
                         error: _club.breedsError,
+                        saved: _club.savedBreeds,
                         onRetry: _club.loadBreeds,
                         onOpen: (breed) => Navigator.of(context).push(
                           MaterialPageRoute<void>(

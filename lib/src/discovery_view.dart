@@ -48,33 +48,47 @@ class DiscoveryView extends StatelessWidget {
                     style: text.bodyMedium,
                   ),
                   const SizedBox(height: 15),
-                  if (error != null)
-                    StatusPanel(
-                      icon: Icons.cloud_off_rounded,
-                      title: 'Не удалось загрузить кота',
-                      message: error,
-                      onRetry: club.loadCat,
-                    )
-                  else if (cat != null &&
-                      photo != null &&
-                      (!club.catLoading || club.lastReaction != null)) ...[
+                  if (cat != null && photo != null) ...[
                     SizedBox(
-                      height: cardHeight,
+                      height: error == null
+                          ? cardHeight
+                          : math.max(185, cardHeight - 75),
                       child: _CatCard(
                         key: ValueKey(cat.id),
                         cat: cat,
                         photo: photo,
-                        interactive: club.canReact,
+                        canReact: club.canReact,
+                        loading: club.catLoading,
+                        saved: club.savedCard,
                         reaction: club.lastReaction,
                         onOpen: onOpen,
                         onReact: (liked) => club.react(liked: liked),
                       ),
                     ),
                     const SizedBox(height: 14),
-                    _ReactionButtons(
-                      enabled: club.canReact,
-                      onReact: (liked) => club.react(liked: liked),
+                    if (error == null)
+                      _ReactionButtons(
+                        enabled: club.canReact,
+                        onReact: (liked) => club.react(liked: liked),
+                      )
+                    else
+                      _NextCatError(
+                        message: error,
+                        onRetry: club.loadCat,
+                        onSkip: club.canSkipPhoto ? club.skipPhoto : null,
+                      ),
+                  ] else if (error != null) ...[
+                    StatusPanel(
+                      icon: Icons.cloud_off_rounded,
+                      title: 'Не удалось загрузить кота',
+                      message: error,
+                      onRetry: club.loadCat,
                     ),
+                    if (club.canSkipPhoto)
+                      TextButton(
+                        onPressed: club.skipPhoto,
+                        child: const Text('Загрузить другого кота'),
+                      ),
                   ] else
                     SizedBox(height: cardHeight, child: const _CatLoading()),
                 ],
@@ -83,6 +97,63 @@ class DiscoveryView extends StatelessWidget {
           ),
         );
       },
+    );
+  }
+}
+
+class _NextCatError extends StatelessWidget {
+  const _NextCatError({
+    required this.message,
+    required this.onRetry,
+    this.onSkip,
+  });
+
+  final String message;
+  final VoidCallback onRetry;
+  final VoidCallback? onSkip;
+
+  @override
+  Widget build(BuildContext context) {
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: ClubColors.surface,
+        border: Border.all(color: ClubColors.line),
+        borderRadius: BorderRadius.circular(19),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(12, 10, 12, 4),
+        child: Column(
+          children: [
+            Semantics(
+              liveRegion: true,
+              child: Text(
+                message,
+                style: Theme.of(context).textTheme.bodyMedium,
+                textAlign: TextAlign.center,
+              ),
+            ),
+            Wrap(
+              alignment: WrapAlignment.center,
+              children: [
+                Semantics(
+                  identifier: 'retry_button',
+                  key: const ValueKey('retry_button'),
+                  child: TextButton.icon(
+                    onPressed: onRetry,
+                    icon: const Icon(Icons.refresh_rounded),
+                    label: const Text('Повторить'),
+                  ),
+                ),
+                if (onSkip != null)
+                  TextButton(
+                    onPressed: onSkip,
+                    child: const Text('Другой кот'),
+                  ),
+              ],
+            ),
+          ],
+        ),
+      ),
     );
   }
 }
@@ -126,7 +197,9 @@ class _CatCard extends StatefulWidget {
     super.key,
     required this.cat,
     required this.photo,
-    required this.interactive,
+    required this.canReact,
+    required this.loading,
+    required this.saved,
     required this.reaction,
     required this.onOpen,
     required this.onReact,
@@ -134,7 +207,9 @@ class _CatCard extends StatefulWidget {
 
   final CatProfile cat;
   final Uint8List photo;
-  final bool interactive;
+  final bool canReact;
+  final bool loading;
+  final bool saved;
   final bool? reaction;
   final VoidCallback onOpen;
   final ValueChanged<bool> onReact;
@@ -180,20 +255,20 @@ class _CatCardState extends State<_CatCard> {
       identifier: 'cat_card',
       key: const ValueKey('cat_card'),
       button: true,
-      enabled: widget.interactive,
+      enabled: !widget.loading,
       hint: 'Открыть сведения о породе',
       child: GestureDetector(
-        onTap: widget.interactive ? widget.onOpen : null,
-        onHorizontalDragUpdate: widget.interactive
+        onTap: widget.loading ? null : widget.onOpen,
+        onHorizontalDragUpdate: widget.canReact
             ? (details) => setState(() {
                 _dragging = true;
                 _drag += details.delta.dx;
               })
             : null,
-        onHorizontalDragEnd: widget.interactive
+        onHorizontalDragEnd: widget.canReact
             ? (details) => _finishDrag(details.primaryVelocity ?? 0)
             : null,
-        onHorizontalDragCancel: widget.interactive ? _resetDrag : null,
+        onHorizontalDragCancel: widget.canReact ? _resetDrag : null,
         child: AnimatedContainer(
           duration: _dragging || reduceMotion
               ? Duration.zero
@@ -216,12 +291,13 @@ class _CatCardState extends State<_CatCard> {
           child: Stack(
             fit: StackFit.expand,
             children: [
-              Image.memory(
-                widget.photo,
-                cacheWidth: catPhotoCacheWidth,
-                fit: BoxFit.cover,
-                alignment: const Alignment(0, -0.15),
-                excludeFromSemantics: true,
+              RepaintBoundary(
+                child: Image(
+                  image: catPhotoProvider(widget.photo),
+                  fit: BoxFit.cover,
+                  alignment: const Alignment(0, -0.15),
+                  excludeFromSemantics: true,
+                ),
               ),
               const DecoratedBox(
                 decoration: BoxDecoration(
@@ -301,10 +377,36 @@ class _CatCardState extends State<_CatCard> {
                   alignment: const Alignment(0, -0.65),
                   child: _ReactionLabel(liked: feedback),
                 ),
-              if (reaction != null)
+              if (widget.saved && feedback == null)
+                Positioned(
+                  left: 14,
+                  top: 14,
+                  right: 14,
+                  child: Align(
+                    alignment: Alignment.topLeft,
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        color: ClubColors.surface,
+                        borderRadius: BorderRadius.circular(18),
+                      ),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 11,
+                          vertical: 6,
+                        ),
+                        child: Text(
+                          'Сохранённая карточка',
+                          style: Theme.of(context).textTheme.labelMedium,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              if (widget.loading)
                 const Align(
                   alignment: Alignment.bottomCenter,
                   child: LinearProgressIndicator(
+                    semanticsLabel: 'Загружается следующий кот',
                     minHeight: 3,
                     color: ClubColors.accentSoft,
                     backgroundColor: Colors.transparent,

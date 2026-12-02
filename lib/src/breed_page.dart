@@ -228,9 +228,8 @@ class _ProfilePhoto extends StatelessWidget {
         color: ClubColors.accentSoft,
         child: AspectRatio(
           aspectRatio: 1.3,
-          child: Image.memory(
-            bytes,
-            cacheWidth: catPhotoCacheWidth,
+          child: Image(
+            image: catPhotoProvider(bytes),
             fit: BoxFit.contain,
             semanticLabel: 'Фото кота породы $breedName',
             errorBuilder: (context, error, stackTrace) {

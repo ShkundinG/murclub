@@ -40,17 +40,22 @@ class _UiFixture implements CatApi {
   int catalogRequests = 0;
 
   @override
-  Future<CatProfile> fetchCat({String? previousId}) async {
+  Future<List<CatProfile>> fetchCats({
+    String? previousId,
+    required int limit,
+  }) async {
     final index = searches++;
     if (failFirstSearch && index == 0) {
       throw const CatDataException('Проверьте подключение к интернету.');
     }
     final breed = _breeds[index];
-    return CatProfile(
-      id: breed.id,
-      imageUrl: Uri.parse('https://fixture.example/${breed.id}.png'),
-      breed: breed,
-    );
+    return [
+      CatProfile(
+        id: breed.id,
+        imageUrl: Uri.parse('https://fixture.example/${breed.id}.png'),
+        breed: breed,
+      ),
+    ];
   }
 
   @override

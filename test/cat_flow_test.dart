@@ -1,10 +1,12 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:murclub/src/cat_data.dart';
+import 'package:murclub/src/club_cache.dart';
 import 'package:murclub/src/club_controller.dart';
 
 const _apiPath = '/service/v1';
@@ -59,11 +61,13 @@ void main() {
       expect(request.headers['x-api-key'], 'fixture-key');
       expect(request.url.path, '$_apiPath/images/search');
       expect(request.url.queryParameters['has_breeds'], '1');
+      expect(request.url.queryParameters['order'], 'RANDOM');
+      expect(request.url.queryParameters['limit'], '4');
       return _json([_cat('first'), _cat('second')]);
     });
     addTearDown(api.close);
 
-    final cat = await api.fetchCat(previousId: 'first');
+    final cat = (await api.fetchCats(previousId: 'first', limit: 4)).single;
     expect(cat.id, 'second');
     expect(cat.breed.name, 'Abyssinian');
     expect(cat.breed.description, _breed['description']);
@@ -82,7 +86,7 @@ void main() {
     addTearDown(api.close);
 
     return expectLater(
-      api.fetchCat(),
+      api.fetchCats(limit: 4),
       throwsA(
         isA<CatDataException>().having(
           (error) => error.message,
@@ -113,7 +117,7 @@ void main() {
         final api = _api((_) async => response);
         addTearDown(api.close);
         await expectLater(
-          api.fetchCat(),
+          api.fetchCats(limit: 4),
           throwsA(
             isA<CatDataException>().having(
               (error) => error.message,
@@ -271,5 +275,90 @@ void main() {
     await Future.wait([catRequest, breedsRequest]);
     expect(controller.cat, isNull);
     expect(controller.breeds, isNull);
+  });
+
+  test(
+    'several cards share one search and the next photo starts early',
+    () async {
+      final nextPhoto = Completer<http.Response>();
+      final secondRequested = Completer<void>();
+      final thirdRequested = Completer<void>();
+      final fetchedPhotos = <String>[];
+      var searches = 0;
+      final controller = ClubController(
+        _api((request) async {
+          if (request.url.host == 'images.example') {
+            fetchedPhotos.add(request.url.path);
+            if (request.url.path == '/second.png') {
+              secondRequested.complete();
+              return nextPhoto.future;
+            }
+            if (request.url.path == '/third.png') thirdRequested.complete();
+            return http.Response.bytes(_png, 200);
+          }
+          searches++;
+          return _json([
+            _cat('first'),
+            _cat('second'),
+            _cat('second'),
+            _cat('third'),
+            _cat('fourth'),
+          ]);
+        }),
+        reactionDuration: Duration.zero,
+      );
+      addTearDown(controller.dispose);
+
+      await controller.loadCat();
+      await secondRequested.future.timeout(const Duration(seconds: 1));
+      expect(controller.cat?.id, 'first');
+      expect(controller.canReact, isTrue);
+      expect(fetchedPhotos, ['/first.png', '/second.png']);
+
+      final transition = controller.react(liked: true);
+      await controller.react(liked: true);
+      nextPhoto.complete(http.Response.bytes(_png, 200));
+      await transition;
+      await thirdRequested.future.timeout(const Duration(seconds: 1));
+      expect(controller.cat?.id, 'second');
+      expect(controller.likes, 1);
+      expect(fetchedPhotos, ['/first.png', '/second.png', '/third.png']);
+
+      await controller.react(liked: false);
+      expect(controller.cat?.id, 'third');
+      expect(searches, 1);
+      expect(controller.likes, 1);
+    },
+  );
+
+  test('last card and catalog can be reopened offline after restart', () async {
+    final directory = await Directory.systemTemp.createTemp('murclub-test-');
+    addTearDown(() => directory.delete(recursive: true));
+    final initialCache = ClubCache(Future.value(directory));
+    final cat = CatProfile.fromJson(_cat('saved'), _fixtureUrl);
+    await initialCache.saveCard((cat: cat, photo: _png));
+    await initialCache.saveBreeds([cat.breed]);
+
+    final controller = ClubController(
+      _api((request) async => throw http.ClientException('offline')),
+      cache: ClubCache(Future.value(directory)),
+      reactionDuration: Duration.zero,
+    );
+    addTearDown(controller.dispose);
+    await controller.loadCat();
+    expect(controller.cat?.id, 'saved');
+    expect(controller.cat?.breed.name, 'Abyssinian');
+    expect(controller.photo, _png);
+    expect(controller.savedCard, isTrue);
+
+    await controller.loadBreeds();
+    expect(controller.breeds?.single.weight, '3 - 5 кг');
+    expect(controller.savedBreeds, isTrue);
+    expect(controller.breedsError, contains('подключение'));
+
+    await controller.react(liked: true);
+    expect(controller.cat?.id, 'saved');
+    expect(controller.likes, 1);
+    expect(controller.catError, contains('подключение'));
   });
 }

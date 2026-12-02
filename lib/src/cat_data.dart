@@ -2,11 +2,45 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
-import 'dart:ui' as ui;
 
+import 'package:flutter/painting.dart';
 import 'package:http/http.dart' as http;
 
-const catPhotoCacheWidth = 1200;
+const maxCatPhotoBytes = 8 * 1024 * 1024;
+
+ImageProvider catPhotoProvider(Uint8List bytes) => ResizeImage(
+  MemoryImage(bytes),
+  width: 1100,
+  height: 1100,
+  policy: ResizeImagePolicy.fit,
+);
+
+Future<void> prepareCatPhoto(Uint8List bytes, Duration timeout) async {
+  if (bytes.isEmpty) {
+    throw const CatDataException('Не удалось открыть фото этого кота.');
+  }
+  final ready = Completer<void>();
+  final stream = catPhotoProvider(bytes).resolve(ImageConfiguration.empty);
+  final listener = ImageStreamListener(
+    (frame, _) {
+      frame.dispose();
+      if (!ready.isCompleted) ready.complete();
+    },
+    onError: (error, stack) {
+      if (!ready.isCompleted) ready.completeError(error, stack);
+    },
+  );
+  stream.addListener(listener);
+  try {
+    await ready.future.timeout(timeout);
+  } on TimeoutException {
+    throw const CatDataException('Фото загружается слишком долго.');
+  } on Exception {
+    throw const CatDataException('Не удалось открыть фото этого кота.');
+  } finally {
+    stream.removeListener(listener);
+  }
+}
 
 class Breed {
   const Breed({
@@ -99,6 +133,26 @@ class Breed {
   final Map<String, bool> attributes;
   final Map<String, Uri> links;
 
+  Map<String, Object?> toJson() => {
+    'id': id,
+    'name': name,
+    'description': description,
+    'origin': origin,
+    'temperament': temperament,
+    'life_span': lifeSpan,
+    'weight': weight,
+    'alt_names': alternativeNames,
+    'breed_group': breedGroup,
+    'history': history,
+    'perfect_for': perfectFor,
+    'bred_for': bredFor,
+    for (final entry in _traitLabels.entries) entry.key: traits[entry.value],
+    for (final entry in _attributeLabels.entries)
+      entry.key: attributes[entry.value],
+    for (final entry in _linkLabels.entries)
+      entry.key: links[entry.value]?.toString(),
+  };
+
   static const _traitLabels = {
     'adaptability': 'Адаптивность',
     'affection_level': 'Ласковость',
@@ -143,9 +197,38 @@ class CatProfile {
     required this.breed,
   });
 
+  factory CatProfile.fromJson(Map<String, Object?> json, Uri baseUrl) {
+    final id = _text(json['id']);
+    if (id == null) {
+      throw const CatDataException('Сервис прислал неполные данные о коте.');
+    }
+    final breeds = json['breeds'];
+    if (breeds is! List || breeds.isEmpty) {
+      throw const CatDataException(
+        'Сервис прислал кота без породы. Попробуйте ещё.',
+      );
+    }
+    final address = _text(json['url']);
+    final uri = address == null ? null : Uri.tryParse(address);
+    if (uri == null) {
+      throw const CatDataException('У этого кота отсутствует ссылка на фото.');
+    }
+    return CatProfile(
+      id: id,
+      imageUrl: baseUrl.resolveUri(uri),
+      breed: Breed.fromJson(_object(breeds.first)),
+    );
+  }
+
   final String id;
   final Uri imageUrl;
   final Breed breed;
+
+  Map<String, Object?> toJson() => {
+    'id': id,
+    'url': imageUrl.toString(),
+    'breeds': [breed.toJson()],
+  };
 }
 
 class CatDataException implements Exception {
@@ -165,10 +248,10 @@ class CatApi {
        ),
        _apiKey = apiKey.trim();
 
-  static const _defaultBaseUrl = 'https://api.thecatapi.com/v1';
+  static const defaultBaseUrl = 'https://api.thecatapi.com/v1';
   static const definedBaseUrl = String.fromEnvironment(
     'CAT_API_BASE_URL',
-    defaultValue: _defaultBaseUrl,
+    defaultValue: defaultBaseUrl,
   );
   static const definedApiKey = String.fromEnvironment('CAT_API_KEY');
 
@@ -177,11 +260,15 @@ class CatApi {
   final String _apiKey;
   final Duration _timeout;
 
-  Future<CatProfile> fetchCat({String? previousId}) async {
+  Future<List<CatProfile>> fetchCats({
+    String? previousId,
+    required int limit,
+  }) async {
     final response = await _getList('images/search', {
       'has_breeds': '1',
       'include_breeds': '1',
-      if (previousId != null) 'limit': '2',
+      'order': 'RANDOM',
+      'limit': '$limit',
     });
     if (response.isEmpty) {
       throw const CatDataException(
@@ -189,42 +276,23 @@ class CatApi {
       );
     }
 
+    final ids = {previousId};
+    final cats = <CatProfile>[];
+    CatDataException? invalidItem;
     for (final item in response) {
-      final cat = _object(item);
-      final id = _text(cat['id']);
-      if (id == null) {
-        throw const CatDataException('Сервис прислал неполные данные о коте.');
+      try {
+        final cat = CatProfile.fromJson(_object(item), _baseUrl);
+        if (ids.add(cat.id)) cats.add(cat);
+        if (cats.length == limit) break;
+      } on CatDataException catch (error) {
+        invalidItem ??= error;
       }
-      if (id == previousId) continue;
-
-      final breeds = cat['breeds'];
-      if (breeds is! List || breeds.isEmpty) {
-        throw CatDataException(
-          _baseUrl.host == 'api.thecatapi.com'
-              ? 'Сервис прислал кота без породы. '
-                    'Проверьте ключ TheCatAPI или повторите запрос.'
-              : 'Сервис прислал кота без породы. Попробуйте ещё.',
-        );
-      }
-      final breed = Breed.fromJson(_object(breeds.first));
-      final address = _text(cat['url']);
-      final uri = address == null ? null : Uri.tryParse(address);
-      if (uri == null) {
-        throw const CatDataException(
-          'У этого кота отсутствует ссылка на фото.',
-        );
-      }
-
-      return CatProfile(
-        id: id,
-        imageUrl: _baseUrl.resolveUri(uri),
-        breed: breed,
-      );
     }
-
-    throw const CatDataException(
-      'Следующий кот пока не нашёлся. Попробуйте ещё.',
-    );
+    if (cats.isNotEmpty) return cats;
+    throw invalidItem ??
+        const CatDataException(
+          'Следующий кот пока не нашёлся. Попробуйте ещё.',
+        );
   }
 
   Future<List<Breed>> fetchBreeds() async {
@@ -240,31 +308,21 @@ class CatApi {
   Future<Uint8List> fetchPhoto(Uri url) async {
     final response = await _get(url, photo: true);
     final bytes = response.bodyBytes;
-    if (bytes.isEmpty) {
-      throw const CatDataException('Не удалось открыть фото этого кота.');
-    }
-    try {
-      await _verifyPhoto(bytes).timeout(_timeout);
-    } on TimeoutException {
-      throw const CatDataException('Фото загружается слишком долго.');
-    } on Exception {
-      throw const CatDataException('Не удалось открыть фото этого кота.');
-    }
+    await prepareCatPhoto(bytes, _timeout);
     return bytes;
   }
 
-  Future<void> _verifyPhoto(Uint8List bytes) async {
-    final codec = await ui.instantiateImageCodec(
-      bytes,
-      targetWidth: catPhotoCacheWidth,
-      allowUpscaling: false,
-    );
-    try {
-      final frame = await codec.getNextFrame();
-      frame.image.dispose();
-    } finally {
-      codec.dispose();
+  Future<http.Response> _readPhoto(http.StreamedResponse response) async {
+    final bytes = BytesBuilder(copy: false);
+    await for (final chunk in response.stream) {
+      if (bytes.length + chunk.length > maxCatPhotoBytes) {
+        throw const CatDataException(
+          'Фото слишком большое. Можно загрузить другого кота.',
+        );
+      }
+      bytes.add(chunk);
     }
+    return http.Response.bytes(bytes.takeBytes(), response.statusCode);
   }
 
   Future<List<Object?>> _getList(
@@ -318,7 +376,7 @@ class CatApi {
     try {
       response = await _client
           .send(request)
-          .then(http.Response.fromStream)
+          .then(photo ? _readPhoto : http.Response.fromStream)
           .timeout(
             _timeout,
             onTimeout: () {
