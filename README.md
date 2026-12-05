@@ -30,9 +30,9 @@
 
 ## APK
 
-[Скачать Мурклуб 1.1.1 для Android](https://github.com/ShkundinG/murclub/releases/download/v1.1.1/murclub.apk)
+[Скачать Мурклуб 1.1.2 для Android](https://github.com/ShkundinG/murclub/releases/download/v1.1.2/murclub.apk)
 
-[GitHub Release](https://github.com/ShkundinG/murclub/releases/tag/v1.1.1)
+[GitHub Release](https://github.com/ShkundinG/murclub/releases/tag/v1.1.2)
 
 ## Запуск и проверки
 
